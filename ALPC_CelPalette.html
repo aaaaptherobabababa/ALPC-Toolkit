@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ALPC_CelPalette — 胶片色板提取</title>
+<style>
+  :root {
+    --bg: #1d1d21;
+    --panel: #26262c;
+    --panel-2: #2d2d34;
+    --border: #3b3b44;
+    --text: #dcdce0;
+    --dim: #8b8b94;
+    --accent: #6cc6ae;
+    --accent-dark: #3f8f7c;
+    --hl: #ff2d78;
+    --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+    padding: 24px;
+  }
+  header { margin-bottom: 20px; }
+  header h1 {
+    font-size: 15px;
+    letter-spacing: 0.35em;
+    font-weight: 600;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  header p { color: var(--dim); margin-top: 4px; font-size: 13px; }
+  header p.notice { color: var(--accent-dark); font-size: 12px; }
+
+  .layout { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(420px, 50%); gap: 16px; align-items: start; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+  .dropzone {
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 28px 20px;
+    text-align: center;
+    color: var(--dim);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    margin-bottom: 14px;
+  }
+  .dropzone.dragover { border-color: var(--accent); background: rgba(108,198,174,.06); color: var(--text); }
+  .dropzone strong { color: var(--text); font-weight: 600; }
+  .dropzone .formats { font-family: var(--mono); font-size: 12px; margin-top: 6px; }
+
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .bar label { color: var(--dim); font-size: 13px; }
+  .bar input[type=number] {
+    width: 84px; background: var(--panel-2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 4px; padding: 5px 8px; font-family: var(--mono);
+  }
+  button {
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 4px; padding: 6px 14px; cursor: pointer; font-size: 13px;
+    font-family: inherit;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent); border-color: var(--accent); color: #10231e; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .progress { font-family: var(--mono); font-size: 12px; color: var(--dim); min-height: 18px; margin-bottom: 10px; }
+  .progress .pbar {
+    height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; margin-top: 5px;
+  }
+  .progress .pbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+
+  .summary { font-size: 13px; color: var(--dim); margin-bottom: 10px; }
+  .summary b { color: var(--text); font-weight: 600; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: 8px;
+  }
+  .section-title {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 12px 0 8px; color: var(--dim); font-size: 12px;
+    letter-spacing: .08em; text-transform: uppercase;
+  }
+  .group-area { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+  .group-panel {
+    background: linear-gradient(180deg, rgba(108,198,174,.08), rgba(108,198,174,.025));
+    border: 1px solid rgba(108,198,174,.36);
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .group-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    border-bottom: 1px solid rgba(108,198,174,.22);
+    background: rgba(108,198,174,.08);
+  }
+  .group-toggle {
+    width: 24px; padding: 3px 0; text-align: center; font-family: var(--mono);
+  }
+  .group-name { color: var(--text); font-weight: 700; }
+  .group-chip {
+    font-family: var(--mono); font-size: 11px; color: var(--accent);
+    border: 1px solid rgba(108,198,174,.35); border-radius: 999px;
+    padding: 2px 7px;
+  }
+  .group-spacer { flex: 1; }
+  .group-body { padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+  .group-panel.collapsed .group-body { display: none; }
+  .group-panel.collapsed .group-head { border-bottom: none; }
+  .group-panel.collapsed .group-toggle { transform: rotate(-90deg); }
+  .card.grouped {
+    border-color: rgba(108,198,174,.34);
+    background: rgba(38, 54, 52, .72);
+  }
+  .group-lock {
+    color: var(--accent); border: 1px solid rgba(108,198,174,.38);
+    border-radius: 4px; padding: 2px 5px; font-size: 11px; flex: none;
+    font-family: var(--mono);
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    cursor: pointer;
+    display: flex; gap: 9px; align-items: center;
+    transition: border-color .12s;
+  }
+  .card:hover { border-color: var(--dim); }
+  .card.active { border-color: var(--hl); }
+  .card .sw {
+    width: 38px; height: 38px; border-radius: 4px; flex: none;
+    border: 1px solid rgba(255,255,255,.12);
+  }
+  .card .meta { min-width: 0; flex: 1; }
+  .card .cname {
+    width: 100%; background: transparent; border: none; border-bottom: 1px dashed transparent;
+    color: var(--text); font-size: 13px; font-family: inherit; padding: 0 0 1px 0;
+  }
+  .card .cname:hover { border-bottom-color: var(--border); }
+  .card .cname:focus { outline: none; border-bottom-color: var(--accent); }
+  .card .hex { font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+  .card .sub { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .card input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); flex: none; cursor: pointer; }
+
+  .side { position: sticky; top: 16px; }
+  .side .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px;
+  }
+  .side h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 10px; letter-spacing: .08em; }
+  #viewport { background: #131316; border-radius: 5px; height: 70vh; position: relative; overflow: hidden; cursor: default; }
+  #viewport.grabbing { cursor: grabbing; }
+  #viewport.selecting { cursor: crosshair; }
+  #selectRect { position: absolute; border: 1.5px solid #4d9fff; background: rgba(77,159,255,.15); pointer-events: none; display: none; z-index: 5; }
+  #viewport canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: pixelated; }
+  #viewport .hint { color: var(--dim); font-size: 12.5px; padding: 30px 16px; text-align: center; line-height: 1.7;
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 86%; }
+  .pv-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  #frameNav { margin-top: 10px; }
+  #frameNav.hidden { display: none; }
+  #frameTrack { position: relative; height: 28px; }
+  #frameMarks { position: absolute; left: 0; right: 0; top: 0; height: 9px; pointer-events: none; }
+  #frameMarks .mk { position: absolute; top: 0; width: 2px; height: 9px; background: var(--hl); border-radius: 1px; transform: translateX(-1px); }
+  #frameSlider { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; cursor: pointer; accent-color: var(--accent); }
+  #frameLabel { font-family: var(--mono); font-size: 11.5px; color: var(--dim); margin-top: 2px; text-align: center; }
+  .pv-bar button { flex: none; }
+  .card.flash { border-color: var(--accent) !important; box-shadow: 0 0 0 1.5px var(--accent); }
+  .lblhint { color: var(--dim); font-size: 11.5px; }
+  .merge-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+  .merge-toggle input { width: 15px; height: 15px; accent-color: var(--accent); }
+  #labelMode, #uniformLabelSel { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 4px; padding: 5px 8px; font-family: inherit; font-size: 13px; }
+  .card .clabel { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+  .card .clabel select { flex: 1; background: var(--panel-2); border: 1px solid var(--border); color: var(--dim); border-radius: 3px; font-size: 11px; padding: 1px 2px; }
+  .card .clabel .lbswatch { width: 12px; height: 12px; border-radius: 2px; flex: none; border: 1px solid rgba(255,255,255,.2); }
+  .card select.cgroup {
+    width: 100%; margin-top: 3px; background: var(--panel-2); border: 1px solid var(--border);
+    color: var(--dim); border-radius: 3px; font-size: 11px; padding: 1px 2px;
+  }
+  #previewCaption { font-family: var(--mono); font-size: 11.5px; color: var(--dim); margin-top: 8px; word-break: break-all; min-height: 16px; }
+  .hidden { display: none; }
+  footer { margin-top: 26px; color: var(--dim); font-size: 12px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>ALPC · CelPalette</h1>
+  <p>胶片色板提取 — 全像素扫描，不漏色 · 支持序列帧并集 · 导出给 AE 脚本使用</p>
+</header>
+
+<div class="layout">
+  <main>
+    <div class="dropzone" id="dropzone" tabindex="0">
+      <strong>把胶片文件或整个序列帧文件夹拖到这里</strong>
+      <div class="formats">PNG · TGA（24/32位，支持RLE压缩）</div>
+      <div style="margin-top:10px; display:flex; gap:8px; justify-content:center;">
+        <button type="button" id="pickFilesBtn">选择文件</button>
+        <button type="button" id="pickFolderBtn">选择文件夹</button>
+      </div>
+      <input type="file" id="fileInput" multiple accept=".png,.tga" class="hidden">
+      <input type="file" id="folderInput" webkitdirectory class="hidden">
+    </div>
+
+    <div class="progress" id="progress"><span id="progressText"></span><div class="pbar"><i id="pbarFill"></i></div></div>
+
+    <div class="bar">
+      <label>忽略少于 <input type="number" id="minCount" value="100" min="1" step="50"> 像素的颜色</label>
+      <button id="selAll">全选</button>
+      <button id="selNone">全不选</button>
+      <button id="selInvert">反选</button>
+      <button id="groupSelected" title="Ctrl/Cmd+Shift+C">将勾选色块分组</button>
+      <label class="merge-toggle"><input type="checkbox" id="mergeRest" checked>未勾选合并为「其余色」</label>
+      <button class="primary" id="exportBtn" disabled>导出色板</button>
+    </div>
+    <div class="bar" id="labelBar">
+      <label>AE标签色：</label>
+      <select id="labelMode">
+        <option value="uniform">全部统一（默认）</option>
+        <option value="auto">按相近色自动</option>
+      </select>
+      <span id="uniformWrap"><select id="uniformLabelSel"></select></span>
+      <span id="labelHint" class="lblhint">标签颜色仅为示意，实际显示取决于各自 AE 首选项里的标签配色</span>
+    </div>
+
+    <div class="summary" id="summary"></div>
+    <div class="section-title" id="groupTitle">已分组色块</div>
+    <div class="group-area" id="groupArea"></div>
+    <div class="section-title" id="ungroupedTitle">未分组色块</div>
+    <div class="grid" id="grid"></div>
+  </main>
+
+  <aside class="side">
+    <div class="panel">
+      <h2>颜色分布预览</h2>
+      <div class="pv-bar">
+        <button type="button" id="overviewBtn">总览：勾选颜色</button>
+        <button type="button" id="fitBtn">适配窗口</button>
+        <button type="button" id="oneBtn">1:1</button>
+      </div>
+      <div id="viewport"><div class="hint">扫描完成后：自动进入总览，已勾选颜色以蓝色显示。<br><br>预览区内：滚轮缩放 · 左键拖拽平移 · 双击切换适配/2倍 · 放大后渲染高清<br>单击画面反查颜色 · <b>Shift+单击/框选</b> 把颜色加入勾选（变蓝）<br><br>放大后才渲染高清分布。</div></div>
+      <div id="frameNav" class="hidden">
+        <div id="frameTrack">
+          <div id="frameMarks"></div>
+          <input type="range" id="frameSlider" min="0" max="0" value="0" step="1">
+        </div>
+        <div id="frameLabel">帧 1 / 1</div>
+      </div>
+      <div id="previewCaption"></div>
+    </div>
+  </aside>
+</div>
+
+<footer>导出的 .txt 色板文件在 AE 的 ALPC_ColorSplitter 面板里用「导入色板」按钮读取。</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var files = [];            // File 对象引用（按文件名排序）
+  var colorMap = new Map();   // int24 -> {count, frames, firstFile, frameList}
+  var thumbs = [];            // 每帧缩略图 {canvas, scale}（小图，拖动时跟手显示）
+  var THUMB_W = 480;          // 缩略图宽度上限
+  var curFrame = 0;           // 当前预览到第几帧
+  var colorNames = new Map(); // int24 -> 用户可编辑的颜色名
+  var colorGroups = new Map(); // int24 -> 分组名
+  var groupList = [];          // 已创建的分组名列表
+  var collapsedGroups = new Set(); // 折叠的分组名
+  var colorLabels = new Map(); // int24 -> 自定义AE标签号(1-16)，仅自定义模式用
+  var labelMode = "uniform";   // "uniform" | "auto"，每色仍可在卡片上单独覆盖
+  var uniformLabel = 8;        // 统一模式用的标签号
+
+  // AE默认16标签色（仅作网页示意，实际显示取决于用户AE首选项）
+  var AE_LABELS = [
+    null,
+    [177,27,27],[243,235,22],[99,205,213],[255,152,187],[161,134,218],
+    [243,194,95],[168,204,152],[56,113,200],[47,137,59],[114,42,145],
+    [231,132,0],[139,80,48],[214,80,199],[108,175,36],[170,170,64],[54,73,44]
+  ];
+  var AE_LABEL_NAMES = ["","红","黄","青","粉","薰衣草","桃","海沫","蓝","绿","紫","橙","棕","品红","黄绿","沙","深绿"];
+
+  // 与AE端一致的色相家族标签分配
+  function autoLabelFor(r, g, b) {
+    var hsl = rgbToHsl(r, g, b);
+    var h = hsl[0], s = hsl[1], l = hsl[2];
+    if (l < 0.16) return 16;
+    if (s < 0.09) return 15;
+    if (h < 15 || h >= 345) return 1;
+    if (h < 45) return 11;
+    if (h < 70) return 2;
+    if (h < 100) return 7;
+    if (h < 150) return 9;
+    if (h < 190) return 3;
+    if (h < 230) return 8;
+    if (h < 270) return 5;
+    if (h < 300) return 10;
+    if (h < 330) return 13;
+    return 4;
+  }
+
+  // 计算某颜色最终标签号（依当前模式）
+  function finalLabelFor(key) {
+    // 卡片上的单独设置永远优先（不分模式）
+    if (colorLabels.has(key)) return colorLabels.get(key);
+    if (labelMode === "uniform") return uniformLabel;
+    var r = (key >> 16) & 255, g = (key >> 8) & 255, b = key & 255;
+    return autoLabelFor(r, g, b);
+  }
+  var totalOpaque = 0;
+  var frameCount = 0;
+  var renderedColors = [];    // 过滤排序后的展示数组
+  var activeKey = null;
+
+  // ---------- 中文颜色自动命名 ----------
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var l = (max + min) / 2, h = 0, s = 0;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+      else if (max === g) h = ((b - r) / d + 2) * 60;
+      else h = ((r - g) / d + 4) * 60;
+    }
+    return [h, s, l];
+  }
+
+  function autoNameColor(r, g, b) {
+    var hsl = rgbToHsl(r, g, b);
+    var h = hsl[0], s = hsl[1], l = hsl[2];
+
+    if (s < 0.09) {
+      if (l > 0.93) return "白";
+      if (l > 0.72) return "浅灰";
+      if (l > 0.42) return "灰";
+      if (l > 0.14) return "深灰";
+      return "黑";
+    }
+    // 肤色区间
+    if (h >= 15 && h <= 45 && s >= 0.12 && s <= 0.62 && l >= 0.6 && l <= 0.92) return "肤色";
+
+    var base;
+    if (h < 14 || h >= 348) base = "红";
+    else if (h < 42) base = "橙";
+    else if (h < 68) base = "黄";
+    else if (h < 100) base = "黄绿";
+    else if (h < 152) base = "绿";
+    else if (h < 188) base = "青";
+    else if (h < 218) base = "天蓝";
+    else if (h < 256) base = "蓝";
+    else if (h < 288) base = "紫";
+    else if (h < 318) base = "紫红";
+    else if (h < 335) base = "玫红";
+    else base = "玫粉";
+
+    var prefix = "";
+    if (l > 0.84) prefix = "淡";
+    else if (l > 0.66) prefix = "浅";
+    else if (l < 0.28) prefix = "深";
+    else if (s < 0.32) prefix = "灰";
+    return prefix + base;
+  }
+
+  function assignAutoNames() {
+    var used = {};
+    // 先登记已有的自定义名，避免新名字撞车
+    colorNames.forEach(function (n) { used[n] = (used[n] || 0) + 1; });
+    renderedColors.forEach(function (item) {
+      if (colorNames.has(item.key)) return;
+      var rgb = [(item.key >> 16) & 255, (item.key >> 8) & 255, item.key & 255];
+      var name = autoNameColor(rgb[0], rgb[1], rgb[2]);
+      if (used[name]) {
+        used[name]++;
+        name = name + used[name];
+      } else used[name] = 1;
+      colorNames.set(item.key, name);
+    });
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dropzone = $("dropzone"), fileInput = $("fileInput");
+  var grid = $("grid"), summary = $("summary");
+  var progressText = $("progressText"), pbarFill = $("pbarFill");
+
+  // ---------- 文件接收 ----------
+
+  dropzone.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") fileInput.click(); });
+  $("pickFilesBtn").addEventListener("click", function (e) { e.stopPropagation(); fileInput.click(); });
+  $("pickFolderBtn").addEventListener("click", function (e) { e.stopPropagation(); $("folderInput").click(); });
+  fileInput.addEventListener("change", function () { startProcess(Array.from(fileInput.files)); });
+  $("folderInput").addEventListener("change", function () { startProcess(Array.from($("folderInput").files)); });
+
+  // 整个窗口都接受拖放，防止文件落在框外被浏览器直接打开
+  window.addEventListener("dragover", function (e) { e.preventDefault(); dropzone.classList.add("dragover"); });
+  window.addEventListener("dragleave", function (e) { if (!e.relatedTarget) dropzone.classList.remove("dragover"); });
+  window.addEventListener("drop", function (e) {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+
+    var dt = e.dataTransfer;
+    var plainFiles = dt && dt.files ? Array.from(dt.files) : [];
+    var itemCount = dt && dt.items ? dt.items.length : 0;
+    progressText.textContent = "收到拖放：items=" + itemCount + " files=" + plainFiles.length;
+
+    collectDroppedFiles(dt).then(function (collected) {
+      progressText.textContent = "拖放读取到 " + collected.length + " 个文件";
+      startProcess(collected);
+    }).catch(function (err) {
+      console.error(err);
+      startProcess(plainFiles);
+    });
+  });
+
+  function collectDroppedFiles(dt) {
+    var plainFiles = dt && dt.files ? Array.from(dt.files) : [];
+    if (!dt || !dt.items || !dt.items.length) return Promise.resolve(plainFiles);
+
+    var handlePromises = [];
+    var entries = [];
+    var itemFiles = [];
+
+    for (var i = 0; i < dt.items.length; i++) {
+      var item = dt.items[i];
+      if (!item || item.kind !== "file") continue;
+
+      if (typeof item.getAsFileSystemHandle === "function") {
+        try { handlePromises.push(item.getAsFileSystemHandle()); } catch (err) {}
+      }
+      if (typeof item.webkitGetAsEntry === "function") {
+        try {
+          var en = item.webkitGetAsEntry();
+          if (en) entries.push(en);
+        } catch (err2) {}
+      }
+      if (typeof item.getAsFile === "function") {
+        var f = item.getAsFile();
+        if (f) itemFiles.push(f);
+      }
+    }
+
+    if (handlePromises.length) {
+      return Promise.all(handlePromises).then(function (handles) {
+        var out = [];
+        return Promise.all(handles.filter(Boolean).map(function (handle) {
+          return walkHandle(handle, out);
+        })).then(function () {
+          if (out.length) return out;
+          return collectEntriesOrFiles(entries, itemFiles.length ? itemFiles : plainFiles);
+        });
+      }).catch(function () {
+        return collectEntriesOrFiles(entries, itemFiles.length ? itemFiles : plainFiles);
+      });
+    }
+
+    return collectEntriesOrFiles(entries, itemFiles.length ? itemFiles : plainFiles);
+  }
+
+  function collectEntriesOrFiles(entries, fallbackFiles) {
+    if (!entries.length) return Promise.resolve(fallbackFiles);
+    return collectEntries(entries).then(function (collected) {
+      return collected.length ? collected : fallbackFiles;
+    });
+  }
+
+  async function walkHandle(handle, out) {
+    if (handle.kind === "file") {
+      var file = await handle.getFile();
+      if (file) out.push(file);
+      return;
+    }
+    if (handle.kind === "directory") {
+      for await (var child of handle.values()) {
+        await walkHandle(child, out);
+      }
+    }
+  }
+
+  function collectEntries(entries) {
+    var out = [];
+    return Promise.all(entries.map(function (en) { return walkEntry(en, out); }))
+      .then(function () { return out; });
+  }
+  function walkEntry(entry, out) {
+    return new Promise(function (resolve) {
+      if (entry.isFile) {
+        entry.file(function (f) { out.push(f); resolve(); }, resolve);
+      } else if (entry.isDirectory) {
+        var reader = entry.createReader();
+        var all = [];
+        (function readBatch() {
+          reader.readEntries(function (batch) {
+            if (!batch.length) {
+              Promise.all(all.map(function (en) { return walkEntry(en, out); })).then(resolve);
+            } else { all = all.concat(batch); readBatch(); }
+          }, resolve);
+        })();
+      } else resolve();
+    });
+  }
+
+  // ---------- TGA 解码 ----------
+
+  function decodeTGA(buf) {
+    var dv = new DataView(buf);
+    var idLen = dv.getUint8(0);
+    var imageType = dv.getUint8(2);
+    var w = dv.getUint16(12, true), h = dv.getUint16(14, true);
+    var bpp = dv.getUint8(16);
+    var desc = dv.getUint8(17);
+    var topOrigin = (desc & 0x20) !== 0;
+    if ((imageType !== 2 && imageType !== 10) || (bpp !== 24 && bpp !== 32)) {
+      throw new Error("不支持的TGA格式 (type=" + imageType + ", " + bpp + "bit)，请转存为24/32位真彩TGA或PNG");
+    }
+    var offset = 18 + idLen + dv.getUint16(5, true) * (dv.getUint8(7) >> 3) * (dv.getUint8(1) ? 1 : 0);
+    var bytesPP = bpp >> 3;
+    var src = new Uint8Array(buf, offset);
+    var out = new Uint8ClampedArray(w * h * 4);
+    var p = 0, o = 0;
+    var total = w * h;
+
+    if (imageType === 2) {
+      for (var i = 0; i < total; i++) {
+        out[o] = src[p + 2]; out[o + 1] = src[p + 1]; out[o + 2] = src[p];
+        out[o + 3] = bytesPP === 4 ? src[p + 3] : 255;
+        p += bytesPP; o += 4;
+      }
+    } else { // RLE
+      var px = 0;
+      while (px < total) {
+        var hdr = src[p++];
+        var n = (hdr & 0x7f) + 1;
+        if (hdr & 0x80) {
+          var b = src[p], g = src[p + 1], r = src[p + 2];
+          var a = bytesPP === 4 ? src[p + 3] : 255;
+          p += bytesPP;
+          for (var j = 0; j < n; j++) { out[o] = r; out[o+1] = g; out[o+2] = b; out[o+3] = a; o += 4; }
+        } else {
+          for (var k = 0; k < n; k++) {
+            out[o] = src[p + 2]; out[o+1] = src[p + 1]; out[o+2] = src[p];
+            out[o+3] = bytesPP === 4 ? src[p + 3] : 255;
+            p += bytesPP; o += 4;
+          }
+        }
+        px += n;
+      }
+    }
+    if (!topOrigin) { // 翻转为顶部起始
+      var flipped = new Uint8ClampedArray(out.length);
+      var rowBytes = w * 4;
+      for (var y = 0; y < h; y++) {
+        flipped.set(out.subarray((h - 1 - y) * rowBytes, (h - y) * rowBytes), y * rowBytes);
+      }
+      out = flipped;
+    }
+    return { width: w, height: h, data: out };
+  }
+
+  // ---------- 图像读取（统一入口） ----------
+
+  function readImage(file) {
+    var name = file.name.toLowerCase();
+    if (name.endsWith(".tga")) {
+      return file.arrayBuffer().then(decodeTGA);
+    }
+    return createImageBitmap(file, { colorSpaceConversion: "none", premultiplyAlpha: "none" })
+      .then(function (bmp) {
+        var cv = document.createElement("canvas");
+        cv.width = bmp.width; cv.height = bmp.height;
+        var ctx = cv.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close && bmp.close();
+        var id = ctx.getImageData(0, 0, cv.width, cv.height);
+        return { width: cv.width, height: cv.height, data: id.data };
+      });
+  }
+
+  // ---------- 主流程 ----------
+
+  function startProcess(list) {
+    var original = list;
+    list = list.filter(function (f) {
+      var n = f.name.toLowerCase();
+      return n.endsWith(".png") || n.endsWith(".tga");
+    });
+    if (!list.length) {
+      if (original.length > 0) {
+        alert("收到了 " + original.length + " 个文件，但没有 PNG/TGA。\n第一个文件名是：" + original[0].name);
+      } else {
+        alert("没有读取到任何文件。\n如果是拖拽文件夹失败，请改用「选择文件夹」按钮。");
+      }
+      return;
+    }
+    list.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
+
+    files = list;
+    colorMap = new Map();
+    thumbs = [];
+    curFrame = 0;
+    colorNames = new Map();
+    colorGroups = new Map();
+    groupList = [];
+    collapsedGroups = new Set();
+    colorLabels = new Map();
+    totalOpaque = 0;
+    frameCount = 0;
+    activeKey = null;
+    grid.innerHTML = "";
+    summary.textContent = "";
+    $("exportBtn").disabled = true;
+    clearPreview();
+
+    processNext(0);
+  }
+
+  function processNext(idx) {
+    if (idx >= files.length) {
+      progressText.textContent = "完成：共扫描 " + frameCount + " 帧";
+      pbarFill.style.width = "100%";
+      renderGrid();
+      curFrame = 0;
+      setupFrameNav();
+      // 自动进入总览：全部已勾选颜色立即在画面上以蓝色显示
+      lastRender = { checkedSet: collectCheckedSet(), groupedSet: collectGroupedSet(), previewKey: null };
+      renderFrameMarks(null);
+      showFrame(0, false);
+      return;
+    }
+    var f = files[idx];
+    progressText.textContent = "扫描 " + (idx + 1) + "/" + files.length + "  " + f.name;
+    pbarFill.style.width = (idx / files.length * 100).toFixed(1) + "%";
+
+    requestAnimationFrame(function () {
+      readImage(f).then(function (img) {
+        countFrame(img, idx);
+        frameCount++;
+        processNext(idx + 1);
+      }).catch(function (err) {
+        console.error(err);
+        progressText.textContent = "跳过 " + f.name + "（" + err.message + "）";
+        setTimeout(function () { processNext(idx + 1); }, 400);
+      });
+    });
+  }
+
+  function countFrame(img, fileIdx) {
+    var d = img.data;
+    var local = new Map();
+    for (var i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue;
+      var key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+      local.set(key, (local.get(key) || 0) + 1);
+      totalOpaque++;
+    }
+    local.forEach(function (cnt, key) {
+      var rec = colorMap.get(key);
+      if (rec) { rec.count += cnt; rec.frames++; rec.frameList.push(fileIdx); }
+      else colorMap.set(key, { count: cnt, frames: 1, firstFile: fileIdx, frameList: [fileIdx] });
+    });
+    // 生成该帧缩略图（灰度压暗，作拖动时的底图）
+    makeThumb(img, fileIdx);
+  }
+
+  function makeThumb(img, fileIdx) {
+    var scale = Math.min(1, THUMB_W / img.width);
+    var tw = Math.max(1, Math.round(img.width * scale));
+    var th = Math.max(1, Math.round(img.height * scale));
+    var src = document.createElement("canvas");
+    src.width = img.width; src.height = img.height;
+    src.getContext("2d").putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
+    var cv = document.createElement("canvas");
+    cv.width = tw; cv.height = th;
+    var ctx = cv.getContext("2d");
+    ctx.filter = "grayscale(1) brightness(0.5)";
+    ctx.drawImage(src, 0, 0, tw, th);
+    thumbs[fileIdx] = { canvas: cv, scale: scale };
+  }
+
+  // ---------- 渲染色板 ----------
+
+  function keyToHex(key) {
+    return "#" + key.toString(16).toUpperCase().padStart(6, "0");
+  }
+
+  function buildLabelOptions(sel) {
+    sel.innerHTML = "";
+    for (var i = 1; i <= 16; i++) {
+      var o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = i + "·" + AE_LABEL_NAMES[i];
+      sel.appendChild(o);
+    }
+  }
+  function updateSwatch(el, labelNum) {
+    var c2 = AE_LABELS[labelNum];
+    el.style.background = c2 ? "rgb(" + c2[0] + "," + c2[1] + "," + c2[2] + ")" : "transparent";
+  }
+
+  // 模式切换
+  (function initLabelMode() {
+    var sel = document.getElementById("labelMode");
+    var uniWrap = document.getElementById("uniformWrap");
+    var uniSel = document.getElementById("uniformLabelSel");
+    if (uniSel) {
+      buildLabelOptions(uniSel);
+      uniSel.value = String(uniformLabel);
+      uniSel.addEventListener("change", function () {
+        uniformLabel = parseInt(uniSel.value, 10);
+        refreshCardLabels();
+      });
+    }
+    if (sel) {
+      sel.addEventListener("change", function () {
+        labelMode = sel.value;
+        uniWrap.classList.toggle("hidden", labelMode !== "uniform");
+        refreshCardLabels();
+      });
+    }
+  })();
+
+  // 切模式后刷新所有卡片标签器的显示/取值
+  function refreshCardLabels() {
+    paletteCards().forEach(function (card) {
+      var key = parseInt(card.dataset.key, 10);
+      var wrap = card.querySelector(".clabel");
+      if (!wrap) return;
+      var sel = wrap.querySelector("select");
+      var sw = wrap.querySelector(".lbswatch");
+      // 切换默认模式时，只刷新"没被手动改过"的卡片
+      if (!colorLabels.has(key)) {
+        var val = finalLabelFor(key);
+        sel.value = String(val);
+        updateSwatch(sw, val);
+      }
+    });
+  }
+
+  function fillGroupSelect(sel, current) {
+    sel.innerHTML = "";
+    var opt0 = document.createElement("option");
+    opt0.value = ""; opt0.textContent = "未分组";
+    sel.appendChild(opt0);
+    groupList.forEach(function (g) {
+      var o = document.createElement("option");
+      o.value = g; o.textContent = "组：" + g;
+      sel.appendChild(o);
+    });
+    var optNew = document.createElement("option");
+    optNew.value = "__new__"; optNew.textContent = "＋ 新建分组…";
+    sel.appendChild(optNew);
+    sel.value = current || "";
+  }
+
+  function refreshAllGroupSelects() {
+    paletteCards().forEach(function (card) {
+      var key = parseInt(card.dataset.key, 10);
+      var sel = card.querySelector(".cgroup");
+      if (sel) fillGroupSelect(sel, colorGroups.get(key) || "");
+    });
+  }
+
+  function paletteCards() {
+    return document.querySelectorAll("#groupArea .card, #grid .card");
+  }
+
+  function paletteCardByKey(key) {
+    return document.querySelector('#groupArea .card[data-key="' + key + '"], #grid .card[data-key="' + key + '"]');
+  }
+
+  function safeGroupName(raw) {
+    return raw ? raw.replace(/[|\r\n]/g, " ").trim() : "";
+  }
+
+  function ensureGroup(name) {
+    name = safeGroupName(name);
+    if (!name) return "";
+    if (groupList.indexOf(name) < 0) groupList.push(name);
+    return name;
+  }
+
+  function updateCheckedRender() {
+    if (!lastRender) lastRender = { checkedSet: new Set(), groupedSet: new Set(), previewKey: null };
+    lastRender.checkedSet = collectCheckedSet();
+    lastRender.groupedSet = collectGroupedSet();
+    refreshOverlay();
+  }
+
+  function setColorGroup(key, groupName) {
+    groupName = safeGroupName(groupName);
+    if (groupName) {
+      ensureGroup(groupName);
+      colorGroups.set(key, groupName);
+    } else {
+      colorGroups.delete(key);
+    }
+  }
+
+  function promptForGroupName() {
+    var existing = groupList.length ? "\n\u5df2\u6709\u5206\u7ec4\uff1a" + groupList.join(" / ") : "";
+    var name = prompt("\u8f93\u5165\u5206\u7ec4\u540d\u79f0\u3002\u8f93\u5165\u5df2\u6709\u540d\u79f0\u4f1a\u5f52\u5165\u8be5\u7ec4\uff0c\u8f93\u5165\u65b0\u540d\u79f0\u4f1a\u65b0\u5efa\uff1a" + existing);
+    return safeGroupName(name);
+  }
+
+  function createColorCard(item, inGroup) {
+    var hex = keyToHex(item.key);
+    var pct = (item.rec.count / totalOpaque * 100);
+    var card = document.createElement("div");
+    card.className = inGroup ? "card grouped" : "card";
+    card.dataset.key = item.key;
+    card.innerHTML =
+      '<div class="sw" style="background:' + hex + '"></div>' +
+      '<div class="meta">' +
+      '<input class="cname" type="text" value="" spellcheck="false">' +
+      '<div class="hex">' + hex + '</div>' +
+      '<div class="sub">' + (pct < 0.01 ? "<0.01" : pct.toFixed(2)) + "% \u00b7 " +
+      item.rec.frames + "/" + frameCount + "\u5e27</div>" +
+      '<select class="cgroup"></select></div>' +
+      (inGroup ? '<span class="group-lock">\u7ec4\u5185</span>' : '<input type="checkbox" checked>');
+
+    var labelWrap = document.createElement("div");
+    labelWrap.className = "clabel";
+    var lbSwatch = document.createElement("span");
+    lbSwatch.className = "lbswatch";
+    var lbSel = document.createElement("select");
+    buildLabelOptions(lbSel);
+    lbSel.value = String(finalLabelFor(item.key));
+    updateSwatch(lbSwatch, parseInt(lbSel.value, 10));
+    lbSel.addEventListener("click", function (e) { e.stopPropagation(); });
+    lbSel.addEventListener("change", function (e) {
+      e.stopPropagation();
+      colorLabels.set(item.key, parseInt(lbSel.value, 10));
+      updateSwatch(lbSwatch, parseInt(lbSel.value, 10));
+    });
+    labelWrap.appendChild(lbSwatch);
+    labelWrap.appendChild(lbSel);
+    card.querySelector(".meta").appendChild(labelWrap);
+
+    var groupSel = card.querySelector(".cgroup");
+    fillGroupSelect(groupSel, colorGroups.get(item.key) || "");
+    groupSel.addEventListener("click", function (e) { e.stopPropagation(); });
+    groupSel.addEventListener("change", function (e) {
+      e.stopPropagation();
+      if (groupSel.value === "__new__") {
+        var gname = promptForGroupName();
+        if (gname) setColorGroup(item.key, gname);
+      } else {
+        setColorGroup(item.key, groupSel.value);
+      }
+      renderGrid();
+      updateCheckedRender();
+    });
+
+    var cbEl = card.querySelector("input[type=checkbox]");
+    if (cbEl) {
+      cbEl.addEventListener("click", function (e) { e.stopPropagation(); });
+      cbEl.addEventListener("change", updateCheckedRender);
+    }
+
+    var nameInput = card.querySelector(".cname");
+    nameInput.value = colorNames.get(item.key) || "";
+    nameInput.addEventListener("click", function (e) { e.stopPropagation(); });
+    nameInput.addEventListener("input", function () {
+      colorNames.set(item.key, nameInput.value.trim());
+    });
+
+    card.addEventListener("click", function (e) {
+      if (e.target.closest("input") || e.target.closest("select")) return;
+      setActive(item.key, card);
+    });
+    return card;
+  }
+
+  function renderGroupPanels(itemsByGroup) {
+    var groupArea = $("groupArea");
+    groupArea.innerHTML = "";
+    var names = groupList.filter(function (g) { return itemsByGroup[g] && itemsByGroup[g].length; });
+    $("groupTitle").classList.toggle("hidden", names.length === 0);
+    groupArea.classList.toggle("hidden", names.length === 0);
+
+    names.forEach(function (gname) {
+      var panel = document.createElement("section");
+      panel.className = "group-panel" + (collapsedGroups.has(gname) ? " collapsed" : "");
+
+      var head = document.createElement("div");
+      head.className = "group-head";
+      head.innerHTML =
+        '<button class="group-toggle" type="button">&#9662;</button>' +
+        '<span class="group-name">' + gname + '</span>' +
+        '<span class="group-chip">' + itemsByGroup[gname].length + '\u8272 \u00b7 \u9884\u5408\u6210</span>' +
+        '<span class="group-spacer"></span>' +
+        '<button class="ungroup-group" type="button">\u89e3\u9664\u6574\u7ec4</button>';
+
+      head.querySelector(".group-toggle").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (collapsedGroups.has(gname)) collapsedGroups.delete(gname);
+        else collapsedGroups.add(gname);
+        renderGrid();
+      });
+      head.querySelector(".ungroup-group").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (!confirm("\u628a\u300c" + gname + "\u300d\u91cc\u7684\u8272\u5757\u79fb\u56de\u672a\u5206\u7ec4\u533a\u5417\uff1f")) return;
+        itemsByGroup[gname].forEach(function (item) { colorGroups.delete(item.key); });
+        renderGrid();
+        updateCheckedRender();
+      });
+      panel.appendChild(head);
+
+      var body = document.createElement("div");
+      body.className = "group-body";
+      itemsByGroup[gname].forEach(function (item) {
+        body.appendChild(createColorCard(item, true));
+      });
+      panel.appendChild(body);
+      groupArea.appendChild(panel);
+    });
+  }
+
+  function renderGrid() {
+    var minCount = Math.max(1, parseInt($("minCount").value, 10) || 1);
+    renderedColors = [];
+    colorMap.forEach(function (rec, key) {
+      if (rec.count >= minCount) renderedColors.push({ key: key, rec: rec });
+    });
+    renderedColors.sort(function (a, b) { return b.rec.count - a.rec.count; });
+
+    var skipped = colorMap.size - renderedColors.length;
+    summary.innerHTML = "\u5171 <b>" + frameCount + "</b> \u5e27 \u00b7 \u53d1\u73b0 <b>" + colorMap.size +
+      "</b> \u79cd\u989c\u8272\uff0c\u8fc7\u6ee4\u540e\u663e\u793a <b>" + renderedColors.length + "</b> \u79cd" +
+      (skipped > 0 ? "\uff08" + skipped + " \u79cd\u56e0\u50cf\u7d20\u8fc7\u5c11\u88ab\u9690\u85cf\uff0c\u53ef\u8c03\u4f4e\u9608\u503c\u627e\u56de\uff09" : "");
+
+    grid.innerHTML = "";
+    $("groupArea").innerHTML = "";
+    assignAutoNames();
+
+    var itemsByGroup = {};
+    var ungrouped = [];
+    renderedColors.forEach(function (item) {
+      var g = colorGroups.get(item.key) || "";
+      if (g) {
+        ensureGroup(g);
+        if (!itemsByGroup[g]) itemsByGroup[g] = [];
+        itemsByGroup[g].push(item);
+      } else {
+        ungrouped.push(item);
+      }
+    });
+
+    renderGroupPanels(itemsByGroup);
+    $("ungroupedTitle").classList.toggle("hidden", renderedColors.length === 0);
+    ungrouped.forEach(function (item) {
+      grid.appendChild(createColorCard(item, false));
+    });
+    $("exportBtn").disabled = renderedColors.length === 0;
+  }
+
+  $("minCount").addEventListener("change", function () { if (frameCount) renderGrid(); });
+  $("selAll").addEventListener("click", function () { setChecks(function () { return true; }); });
+  $("selNone").addEventListener("click", function () { setChecks(function () { return false; }); });
+  $("selInvert").addEventListener("click", function () { setChecks(function (v) { return !v; }); });
+  function setChecks(fn) {
+    grid.querySelectorAll("input[type=checkbox]").forEach(function (cb) { cb.checked = fn(cb.checked); });
+    updateCheckedRender();
+  }
+
+  function checkedUngroupedKeys() {
+    var keys = [];
+    grid.querySelectorAll(".card").forEach(function (card) {
+      var cb = card.querySelector("input[type=checkbox]");
+      if (cb && cb.checked) keys.push(parseInt(card.dataset.key, 10));
+    });
+    return keys;
+  }
+
+  function groupSelectedColors() {
+    if (!frameCount) { alert("\u8bf7\u5148\u626b\u63cf\u80f6\u7247\u3002"); return; }
+    var keys = checkedUngroupedKeys();
+    if (!keys.length) {
+      alert("\u8bf7\u5148\u5728\u672a\u5206\u7ec4\u8272\u5757\u533a\u52fe\u9009\u8981\u5f52\u7ec4\u7684\u989c\u8272\u3002\n\u5df2\u5728\u5206\u7ec4\u91cc\u7684\u8272\u5757\u5df2\u7ecf\u4f1a\u81ea\u52a8\u5bfc\u51fa\u5e76\u8fdb\u9884\u5408\u6210\u3002");
+      return;
+    }
+    var gname = promptForGroupName();
+    if (!gname) return;
+    keys.forEach(function (key) { setColorGroup(key, gname); });
+    renderGrid();
+    updateCheckedRender();
+    $("previewCaption").textContent = "\u5df2\u5c06 " + keys.length + " \u79cd\u989c\u8272\u5f52\u5165\u300c" + gname + "\u300d\uff0c\u5b83\u4eec\u5c06\u81ea\u52a8\u5bfc\u51fa\u5e76\u8fdb\u540c\u4e00\u4e2a\u9884\u5408\u6210\u3002";
+  }
+
+  $("groupSelected").addEventListener("click", groupSelectedColors);
+  window.addEventListener("keydown", function (e) {
+    var key = (e.key || "").toLowerCase();
+    var precompLike = (e.ctrlKey || e.metaKey) && e.shiftKey && key === "c";
+    var fallback = (e.ctrlKey || e.metaKey) && e.altKey && key === "c";
+    if (precompLike || fallback) {
+      e.preventDefault();
+      groupSelectedColors();
+    }
+  });
+
+  // ---------- 分布预览：缩略图底 + 放大才渲高清 + 帧滑动 ----------
+
+  // 状态：lastRender 描述"看什么"（模式/颜色/勾选集），curFrame 描述"看哪帧"
+  var lastRender = null;        // {previewKey?, checkedSet?, groupedSet?}
+  var currentImg = null;        // 当前帧全分辨率像素（反查用，永远精确）
+  var hiCanvas = null;          // 高清分布画布（放大后才生成）
+  var thumbCanvas = null;       // 当前帧缩略图画布（拖动/低倍时显示）
+  var vCanvas = null;           // 视口当前挂的画布（hiCanvas 或 thumbCanvas）
+  var vScale = 1, vX = 0, vY = 0, renderScale = 1;
+  var HI_TRIGGER = 1.0;         // 视口缩放≥此倍率才渲染高清
+  var hiPending = false;
+
+  function clearPreview() {
+    $("viewport").innerHTML = '<div class="hint">扫描完成后：点击左侧色块卡片查看单色分布，或点「总览」。<br><br>预览区内：滚轮缩放 · 拖拽平移 · 双击切换适配/2倍 · 放大后才渲染高清分布<br><br><b>点击画面上任意色块，左侧色板会自动定位到对应颜色。</b></div>';
+    $("previewCaption").textContent = "";
+    $("frameNav").classList.add("hidden");
+    lastRender = null; currentImg = null; vCanvas = null; hiCanvas = null; thumbCanvas = null;
+  }
+
+  function buildDistributionCanvas(img, mode, key, checkedSet, groupedSet, maxW) {
+    var scale = Math.min(1, maxW / img.width);
+    var dw = Math.max(1, Math.round(img.width * scale));
+    var dh = Math.max(1, Math.round(img.height * scale));
+    var cv = document.createElement("canvas");
+    cv.width = dw; cv.height = dh;
+    var ctx = cv.getContext("2d");
+
+    var base = document.createElement("canvas");
+    base.width = img.width; base.height = img.height;
+    base.getContext("2d").putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
+    ctx.filter = "grayscale(1) brightness(" + (mode === "overview" ? "0.35" : "0.42") + ")";
+    ctx.drawImage(base, 0, 0, dw, dh);
+    ctx.filter = "none";
+
+    var mask = ctx.getImageData(0, 0, dw, dh);
+    var md = mask.data;
+    var d = img.data;
+    // 统一双色语义：勾选集=蓝，当前预览色=红（红优先于蓝，便于在勾选海里高亮当前看的那个）
+    var hasChecked = checkedSet && checkedSet.size > 0;
+    var hasGrouped = groupedSet && groupedSet.size > 0;
+    var pr = (key >> 16) & 255, pg = (key >> 8) & 255, pb = (key & 255);
+    var hasPreview = (key != null && key >= 0);
+    var covered = 0, uncovered = 0;
+
+    for (var y = 0; y < img.height; y++) {
+      var rowOff = y * img.width * 4;
+      var dy = Math.min(dh - 1, (y * scale) | 0);
+      for (var x = 0; x < img.width; x++) {
+        var i = rowOff + x * 4;
+        if (d[i + 3] < 128) continue;
+        var k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+        var isPreview = hasPreview && k === key;
+        var isChecked = hasChecked && checkedSet.has(k);
+        var isGrouped = hasGrouped && groupedSet.has(k);
+        if (isPreview) {
+          var dxp = Math.min(dw - 1, (x * scale) | 0);
+          var mip = (dy * dw + dxp) * 4;
+          md[mip] = 255; md[mip + 1] = 45; md[mip + 2] = 120; md[mip + 3] = 255; // 红
+          covered++;
+        } else if (isGrouped) {
+          var dxg = Math.min(dw - 1, (x * scale) | 0);
+          var mig = (dy * dw + dxg) * 4;
+          md[mig] = 77; md[mig + 1] = 159; md[mig + 2] = 255; md[mig + 3] = 128; // 已分组：真正 50% 透明蓝
+          covered++;
+        } else if (isChecked) {
+          var dxb = Math.min(dw - 1, (x * scale) | 0);
+          var mib = (dy * dw + dxb) * 4;
+          md[mib] = 77; md[mib + 1] = 159; md[mib + 2] = 255; md[mib + 3] = 255; // 蓝
+          covered++;
+        } else uncovered++;
+      }
+    }
+    ctx.putImageData(mask, 0, 0);
+    return { canvas: cv, covered: covered, uncovered: uncovered };
+  }
+
+  function captionFor(rd, fname, hi) {
+    var tag = hi ? "" : " · 放大查看高清分布";
+    var nChecked = rd.checkedSet ? rd.checkedSet.size : 0;
+    var nGrouped = rd.groupedSet ? rd.groupedSet.size : 0;
+    var nSplit = Math.max(0, nChecked - nGrouped);
+    var parts = [];
+    if (rd.previewKey != null && rd.previewKey >= 0) parts.push("红=" + keyToHex(rd.previewKey));
+    if (nSplit > 0) parts.push("蓝=已勾选" + nSplit + "色");
+    if (nGrouped > 0) parts.push("浅蓝=已分组" + nGrouped + "色");
+    var desc = parts.length ? parts.join(" · ") : "点色块或画面查看分布";
+    return desc + " · " + fname + " · 点画面反查/Shift框选" + tag;
+  }
+
+  function applyView() {
+    if (vCanvas) vCanvas.style.transform = "translate(" + vX + "px," + vY + "px) scale(" + vScale + ")";
+  }
+
+  // 视口里换画布但保持视觉位置/尺寸不变（缩略图<->高清切换时无跳动）
+  function swapCanvas(newCv, newRenderScale) {
+    var vp = $("viewport");
+    // 当前显示宽度 = vCanvas.width * vScale；换图后保持同样的显示宽度
+    var oldDisplayW = vCanvas ? vCanvas.width * vScale : newCv.width;
+    var newScale = oldDisplayW / newCv.width;
+    // 保持左上角屏幕位置不变
+    vScale = newScale;
+    renderScale = newRenderScale;
+    vp.innerHTML = "";
+    vp.appendChild(newCv);
+    vCanvas = newCv;
+    applyView();
+  }
+
+  function fitView() {
+    if (!vCanvas) return;
+    var vp = $("viewport");
+    var fit = Math.min(vp.clientWidth / vCanvas.width, vp.clientHeight / vCanvas.height);
+    vScale = fit;
+    vX = (vp.clientWidth - vCanvas.width * fit) / 2;
+    vY = (vp.clientHeight - vCanvas.height * fit) / 2;
+    applyView();
+  }
+
+  // 加载某帧 -> 显示缩略图底 -> 读原图像素备反查；不渲染高清
+  function showFrame(frameIdx, keepView) {
+    if (!lastRender) return;
+    var rd = lastRender;
+    curFrame = frameIdx;
+    var f = files[frameIdx];
+    updateFrameUI();
+
+    // 缩略图立即上屏（已缓存，秒出）——纯灰底，色块叠加等原图像素到位后补
+    var th = thumbs[frameIdx];
+    if (th) {
+      thumbCanvas = th.canvas;
+      if (keepView) swapCanvas(thumbCanvas, th.scale);
+      else { vCanvas = thumbCanvas; renderScale = th.scale; fitView(); }
+    }
+    hiCanvas = null;
+
+    // 异步读原图像素（反查需要精确像素；也用来叠加色块）
+    readImage(f).then(function (img) {
+      if (lastRender !== rd || curFrame !== frameIdx) return;
+      currentImg = { data: img.data, width: img.width, height: img.height, fileIdx: frameIdx };
+      var hasOverlay = (rd.checkedSet && rd.checkedSet.size > 0) || (rd.previewKey != null && rd.previewKey >= 0);
+      if (vScale >= HI_TRIGGER) {
+        renderHi();
+      } else if (hasOverlay) {
+        // 在缩略图分辨率叠加色块，保持总览/单色在切帧后仍可见
+        var lowMaxW = Math.round(img.width * th.scale);
+        var pk = (rd.previewKey != null) ? rd.previewKey : -1;
+        var res = buildDistributionCanvas(img, null, pk, rd.checkedSet, rd.groupedSet, lowMaxW);
+        swapCanvas(res.canvas, res.canvas.width / img.width);
+      }
+      $("previewCaption").textContent = captionFor(rd, f.name, vScale >= HI_TRIGGER);
+    }).catch(function (err) {
+      $("previewCaption").textContent = "读取帧失败：" + err.message;
+    });
+  }
+
+  // 在当前帧渲染高清分布层，替换缩略图（保持视觉位置）
+  function renderHi() {
+    if (!lastRender || !currentImg || hiPending) return;
+    if (hiCanvas) return; // 已有
+    hiPending = true;
+    var rd = lastRender;
+    var img = currentImg;
+    var maxW = Math.min(img.width, 3200);
+    setTimeout(function () {
+      if (lastRender !== rd || !currentImg || currentImg.fileIdx !== img.fileIdx) { hiPending = false; return; }
+      var pk = (rd.previewKey != null) ? rd.previewKey : -1;
+      var result = buildDistributionCanvas(img, null, pk, rd.checkedSet, rd.groupedSet, maxW);
+      hiCanvas = result.canvas;
+      swapCanvas(hiCanvas, hiCanvas.width / img.width);
+      var f = files[currentImg.fileIdx];
+      $("previewCaption").textContent = captionFor(rd, f.name, true);
+      hiPending = false;
+    }, 0);
+  }
+
+  // 切回缩略图（缩小到阈值以下时省内存）
+  function dropHi() {
+    if (!hiCanvas || !thumbCanvas) return;
+    swapCanvas(thumbCanvas, thumbs[curFrame] ? thumbs[curFrame].scale : 1);
+    hiCanvas = null;
+    if (lastRender) {
+      var f = files[curFrame];
+      $("previewCaption").textContent = captionFor(lastRender, f.name, false);
+    }
+  }
+
+  // ---------- 帧滑动条 ----------
+
+  function setupFrameNav() {
+    var slider = $("frameSlider");
+    slider.min = 0;
+    slider.max = Math.max(0, frameCount - 1);
+    slider.value = curFrame;
+    $("frameNav").classList.toggle("hidden", frameCount <= 1);
+    updateFrameUI();
+  }
+
+  function updateFrameUI() {
+    var slider = $("frameSlider");
+    if (slider.value != curFrame) slider.value = curFrame;
+    var f = files[curFrame];
+    $("frameLabel").textContent = "帧 " + (curFrame + 1) + " / " + frameCount +
+      (f ? "  " + f.name : "");
+  }
+
+  // 拖动滑块：实时换缩略图（跟手），不渲高清
+  $("frameSlider").addEventListener("input", function () {
+    if (!lastRender) return;
+    showFrame(parseInt($("frameSlider").value, 10), true);
+  });
+
+  // 当前选中颜色的出现帧 -> 滑动条标记
+  function renderFrameMarks(key) {
+    var marks = $("frameMarks");
+    marks.innerHTML = "";
+    if (key == null || frameCount <= 1) return;
+    var rec = colorMap.get(key);
+    if (!rec || !rec.frameList) return;
+    var seen = {};
+    rec.frameList.forEach(function (fi) {
+      if (seen[fi]) return; seen[fi] = 1;
+      var mk = document.createElement("div");
+      mk.className = "mk";
+      mk.style.left = (frameCount > 1 ? (fi / (frameCount - 1) * 100) : 0) + "%";
+      marks.appendChild(mk);
+    });
+  }
+
+  // 从色板收集当前勾选集
+  function collectCheckedSet() {
+    var s = new Set();
+    colorGroups.forEach(function (g, key) {
+      if (g && colorMap.has(key)) s.add(key);
+    });
+    grid.querySelectorAll(".card").forEach(function (card) {
+      var cb = card.querySelector("input[type=checkbox]");
+      if (cb && cb.checked) s.add(parseInt(card.dataset.key, 10));
+    });
+    return s;
+  }
+
+  function collectGroupedSet() {
+    var s = new Set();
+    colorGroups.forEach(function (g, key) {
+      if (g && colorMap.has(key)) s.add(key);
+    });
+    return s;
+  }
+
+  function refreshOverlay() {
+    if (!lastRender || !currentImg) return;
+    hiCanvas = null;
+    var rd = lastRender;
+    var pk = (rd.previewKey != null) ? rd.previewKey : -1;
+    if (vScale >= HI_TRIGGER) {
+      // 放大状态：重渲高清
+      var maxW = Math.min(currentImg.width, 3200);
+      var result = buildDistributionCanvas(currentImg, null, pk, rd.checkedSet, rd.groupedSet, maxW);
+      hiCanvas = result.canvas;
+      swapCanvas(hiCanvas, hiCanvas.width / currentImg.width);
+    } else {
+      // 缩略图状态：在缩略图上叠加色块（低分辨率，够看）
+      var th = thumbs[curFrame];
+      if (th) {
+        var lowMaxW = Math.round(currentImg.width * th.scale);
+        var res2 = buildDistributionCanvas(currentImg, null, pk, rd.checkedSet, rd.groupedSet, lowMaxW);
+        swapCanvas(res2.canvas, res2.canvas.width / currentImg.width);
+      }
+    }
+  }
+
+  function setActive(key, card) {
+    paletteCards().forEach(function (c2) { c2.classList.remove("active"); });
+    card.classList.add("active");
+    var rec = colorMap.get(key);
+    // 保留现有勾选集（蓝），叠加当前预览色（红）
+    lastRender = { checkedSet: collectCheckedSet(), groupedSet: collectGroupedSet(), previewKey: key };
+    renderFrameMarks(key);
+    showFrame(rec.firstFile, false);
+  }
+
+  function clearActivePreview() {
+    if (!lastRender || lastRender.previewKey == null) return;
+    paletteCards().forEach(function (c2) { c2.classList.remove("active"); });
+    lastRender.previewKey = null;
+    lastRender.checkedSet = collectCheckedSet();
+    lastRender.groupedSet = collectGroupedSet();
+    renderFrameMarks(null);
+    refreshOverlay();
+  }
+
+  document.addEventListener("click", function (e) {
+    if (e.target.closest(".card") || e.target.closest("#viewport")) return;
+    clearActivePreview();
+  });
+
+  $("overviewBtn").addEventListener("click", function () {
+    if (!frameCount) { alert("请先扫描胶片。"); return; }
+    var checkedSet = collectCheckedSet();
+    if (!checkedSet.size) { alert("当前没有勾选任何颜色。"); return; }
+    paletteCards().forEach(function (c2) { c2.classList.remove("active"); });
+    lastRender = { checkedSet: checkedSet, groupedSet: collectGroupedSet(), previewKey: null };
+    renderFrameMarks(null);
+    showFrame(curFrame, false);
+  });
+
+  $("fitBtn").addEventListener("click", function () { fitView(); if (vScale < HI_TRIGGER) dropHi(); });
+  $("oneBtn").addEventListener("click", function () {
+    if (!vCanvas) return;
+    var vp = $("viewport");
+    var cx = vp.clientWidth / 2, cy = vp.clientHeight / 2;
+    vX = cx - (cx - vX) * (1 / vScale);
+    vY = cy - (cy - vY) * (1 / vScale);
+    vScale = 1;
+    applyView();
+    if (vScale >= HI_TRIGGER) renderHi();
+  });
+
+  (function () {
+    var vp = $("viewport");
+    var dragging = false, moved = false, sx = 0, sy = 0;
+
+    vp.addEventListener("wheel", function (e) {
+      if (!vCanvas) return;
+      e.preventDefault();
+      var rect = vp.getBoundingClientRect();
+      var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      var factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      var ns = Math.min(32, Math.max(0.02, vScale * factor));
+      vX = mx - (mx - vX) * (ns / vScale);
+      vY = my - (my - vY) * (ns / vScale);
+      vScale = ns;
+      applyView();
+      // 跨越阈值时切换层
+      if (vScale >= HI_TRIGGER && !hiCanvas) renderHi();
+      else if (vScale < HI_TRIGGER && hiCanvas) dropHi();
+    }, { passive: false });
+
+    var selecting = false, selStartX = 0, selStartY = 0;
+    // 框选矩形：动态创建，避免被 viewport.innerHTML 清空波及
+    function getSelRect() {
+      var r = document.getElementById("selectRect");
+      if (!r) {
+        r = document.createElement("div");
+        r.id = "selectRect";
+        vp.appendChild(r);
+      } else if (r.parentNode !== vp) {
+        vp.appendChild(r);
+      }
+      return r;
+    }
+
+    vp.addEventListener("mousedown", function (e) {
+      if (!vCanvas) return;
+      if (e.shiftKey) {
+        // Shift：进入框选模式
+        selecting = true; moved = false;
+        var selRect = getSelRect();
+        var rect = vp.getBoundingClientRect();
+        selStartX = e.clientX - rect.left; selStartY = e.clientY - rect.top;
+        selRect.style.left = selStartX + "px"; selRect.style.top = selStartY + "px";
+        selRect.style.width = "0px"; selRect.style.height = "0px";
+        selRect.style.display = "block";
+        vp.classList.add("selecting");
+        e.preventDefault();
+        return;
+      }
+      // 普通：平移
+      dragging = true; moved = false; sx = e.clientX; sy = e.clientY;
+      vp.classList.add("grabbing");
+      e.preventDefault();
+    });
+
+    window.addEventListener("mousemove", function (e) {
+      if (selecting) {
+        var selRect = getSelRect();
+        var rect = vp.getBoundingClientRect();
+        var cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+        if (Math.abs(cx - selStartX) + Math.abs(cy - selStartY) > 3) moved = true;
+        var l = Math.min(cx, selStartX), t = Math.min(cy, selStartY);
+        selRect.style.left = l + "px"; selRect.style.top = t + "px";
+        selRect.style.width = Math.abs(cx - selStartX) + "px";
+        selRect.style.height = Math.abs(cy - selStartY) + "px";
+        return;
+      }
+      if (!dragging) return;
+      var dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      vX += dx; vY += dy;
+      sx = e.clientX; sy = e.clientY;
+      applyView();
+    });
+
+    window.addEventListener("mouseup", function (e) {
+      if (selecting) {
+        selecting = false;
+        vp.classList.remove("selecting");
+        var selRect = getSelRect();
+        selRect.style.display = "none";
+        var rect = vp.getBoundingClientRect();
+        var ex = e.clientX - rect.left, ey = e.clientY - rect.top;
+        if (!moved) {
+          // Shift+单击：选单个颜色
+          shiftPickAt(selStartX, selStartY);
+        } else {
+          // Shift+框选：选矩形内所有颜色
+          shiftRegionSelect(selStartX, selStartY, ex, ey);
+        }
+        return;
+      }
+      if (!dragging) return;
+      dragging = false;
+      vp.classList.remove("grabbing");
+      if (!moved) pickColorAt(e);
+    });
+
+    vp.addEventListener("dblclick", function (e) {
+      if (!vCanvas) return;
+      var rect = vp.getBoundingClientRect();
+      var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      var fit = Math.min(vp.clientWidth / vCanvas.width, vp.clientHeight / vCanvas.height);
+      var target = Math.abs(vScale - fit) < 0.01 ? 2 : fit;
+      if (target === fit) { fitView(); dropHi(); return; }
+      vX = mx - (mx - vX) * (target / vScale);
+      vY = my - (my - vY) * (target / vScale);
+      vScale = target;
+      applyView();
+      if (vScale >= HI_TRIGGER) renderHi();
+    });
+  })();
+
+  // 反向选色：永远用原图精确像素，与显示的是缩略图还是高清无关
+  function pickColorAt(e) {
+    if (!vCanvas || !currentImg) return;
+    var vp = $("viewport");
+    var rect = vp.getBoundingClientRect();
+    var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) return;
+    var cx = (mx - vX) / vScale;
+    var cy = (my - vY) / vScale;
+    var ix = Math.floor(cx / renderScale);
+    var iy = Math.floor(cy / renderScale);
+    if (ix < 0 || iy < 0 || ix >= currentImg.width || iy >= currentImg.height) return;
+    var i = (iy * currentImg.width + ix) * 4;
+    var d = currentImg.data;
+    if (d[i + 3] < 128) { $("previewCaption").textContent = "点击处为透明区域"; return; }
+    var key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    var hex = keyToHex(key);
+
+    paletteCards().forEach(function (c2) { c2.classList.remove("flash"); });
+    var card = paletteCardByKey(key);
+    if (card) {
+      card.classList.add("flash");
+      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      var nm = colorNames.get(key) || "";
+      renderFrameMarks(key);
+      $("previewCaption").textContent = "选中 " + hex + (nm ? "（" + nm + "）" : "") + " · 已在色板定位，进度条标出它出现的帧";
+    } else {
+      var rec = colorMap.get(key);
+      $("previewCaption").textContent = "点击处颜色 " + hex +
+        (rec ? "（共" + rec.count + "px，低于当前过滤阈值，调低阈值可显示）" : "（未在扫描结果中）");
+    }
+  }
+
+  // 视口屏幕坐标 -> 原图像素坐标
+  function viewportToImage(px, py) {
+    if (!currentImg) return null;
+    var cx = (px - vX) / vScale;
+    var cy = (py - vY) / vScale;
+    var ix = Math.floor(cx / renderScale);
+    var iy = Math.floor(cy / renderScale);
+    if (ix < 0 || iy < 0 || ix >= currentImg.width || iy >= currentImg.height) return null;
+    return { x: ix, y: iy };
+  }
+
+  // 把某颜色加入勾选（色板打勾 + 卡片高亮反馈）
+  function checkColorInPalette(key, flash) {
+    var card = paletteCardByKey(key);
+    if (!card) return false;
+    var cb = card.querySelector("input[type=checkbox]");
+    if (cb) cb.checked = true;
+    if (flash) {
+      card.classList.add("flash");
+      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      setTimeout(function () { card.classList.remove("flash"); }, 1800);
+    }
+    return true;
+  }
+
+  function ensureCheckedRender() {
+    if (!lastRender) lastRender = { checkedSet: collectCheckedSet(), groupedSet: collectGroupedSet(), previewKey: null };
+    if (!lastRender.checkedSet) lastRender.checkedSet = collectCheckedSet();
+    if (!lastRender.groupedSet) lastRender.groupedSet = collectGroupedSet();
+  }
+
+  // Shift+单击：把点中的颜色加入勾选，画面立刻变蓝
+  function shiftPickAt(px, py) {
+    if (!vCanvas || !currentImg) return;
+    var pt = viewportToImage(px, py);
+    if (!pt) return;
+    var i = (pt.y * currentImg.width + pt.x) * 4;
+    var d = currentImg.data;
+    if (d[i + 3] < 128) { $("previewCaption").textContent = "\u70b9\u51fb\u5904\u4e3a\u900f\u660e\u533a\u57df"; return; }
+    var key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+
+    ensureCheckedRender();
+    if (colorGroups.has(key)) {
+      checkColorInPalette(key, true);
+      lastRender.checkedSet = collectCheckedSet();
+      lastRender.groupedSet = collectGroupedSet();
+      lastRender.previewKey = null;
+      refreshOverlay();
+      $("previewCaption").textContent = keyToHex(key) + " \u5df2\u5728\u5206\u7ec4\u300c" + colorGroups.get(key) + "\u300d\u4e2d\uff0c\u4f1a\u81ea\u52a8\u5bfc\u51fa\u5e76\u8fdb\u9884\u5408\u6210\u3002";
+      return;
+    }
+
+    var already = lastRender.checkedSet.has(key);
+    if (already) {
+      lastRender.checkedSet.delete(key);
+      var card = paletteCardByKey(key);
+      if (card) { var cb = card.querySelector("input[type=checkbox]"); if (cb) cb.checked = false; }
+    } else {
+      lastRender.checkedSet.add(key);
+      checkColorInPalette(key, true);
+    }
+    lastRender.previewKey = null;
+    lastRender.groupedSet = collectGroupedSet();
+    refreshOverlay();
+    $("previewCaption").textContent = (already ? "\u53d6\u6d88 " : "\u52a0\u5165 ") + keyToHex(key) +
+      " \u00b7 \u5df2\u52fe\u9009 " + lastRender.checkedSet.size + " \u8272\uff08\u84dd\uff09";
+  }
+
+  function shiftRegionSelect(x0, y0, x1, y1) {
+    if (!vCanvas || !currentImg) return;
+    var a = viewportToImage(Math.min(x0, x1), Math.min(y0, y1));
+    var b = viewportToImage(Math.max(x0, x1), Math.max(y0, y1));
+    // 边界可能落在画面外，夹紧
+    var ix0 = a ? a.x : 0, iy0 = a ? a.y : 0;
+    var ix1 = b ? b.x : currentImg.width - 1, iy1 = b ? b.y : currentImg.height - 1;
+    ix0 = Math.max(0, ix0); iy0 = Math.max(0, iy0);
+    ix1 = Math.min(currentImg.width - 1, ix1); iy1 = Math.min(currentImg.height - 1, iy1);
+    if (ix1 < ix0 || iy1 < iy0) return;
+
+    var d = currentImg.data;
+    var found = new Set();
+    for (var y = iy0; y <= iy1; y++) {
+      var rowOff = y * currentImg.width * 4;
+      for (var x = ix0; x <= ix1; x++) {
+        var i = rowOff + x * 4;
+        if (d[i + 3] < 128) continue;
+        var key = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+        // 只纳入在色板里可见（通过阈值过滤）的颜色，避免框进一堆杂色
+        if (!paletteCardByKey(key)) continue;
+        found.add(key);
+      }
+    }
+    if (!found.size) { $("previewCaption").textContent = "框选区域内没有可分层的颜色"; return; }
+
+    ensureCheckedRender();
+    found.forEach(function (key) {
+      lastRender.checkedSet.add(key);
+      checkColorInPalette(key, false);
+    });
+    lastRender.previewKey = null;
+    lastRender.groupedSet = collectGroupedSet();
+    refreshOverlay();
+    $("previewCaption").textContent = "框选加入 " + found.size + " 色 · 共已勾选 " +
+      lastRender.checkedSet.size + " 色（蓝）";
+  }
+
+  // ---------- 导出 ----------
+
+  $("exportBtn").addEventListener("click", function () {
+    var lines = ["CCSPALETTE v3"];
+    var picked = 0;
+    var exported = new Set();
+    var mergeRest = $("mergeRest").checked;
+
+    function isCardChecked(key) {
+      var card = paletteCardByKey(key);
+      var cb = card ? card.querySelector("input[type=checkbox]") : null;
+      return !!(cb && cb.checked);
+    }
+
+    function pushColor(key, role) {
+      if (exported.has(key)) return;
+      var rec = colorMap.get(key);
+      if (!rec) return;
+      var pct = (rec.count / totalOpaque * 100).toFixed(4);
+      var name = (colorNames.get(key) || "").replace(/[|\r\n]/g, " ");
+      var group = role === "rest" ? "" : (colorGroups.get(key) || "").replace(/[|\r\n]/g, " ");
+      var label = finalLabelFor(key);
+      lines.push(keyToHex(key) + "|" + pct + "|" + name + "|" + group + "|" + label + "|" + (role || ""));
+      exported.add(key);
+      picked++;
+    }
+
+    renderedColors.forEach(function (item) {
+      var key = item.key;
+      if (colorGroups.get(key)) { pushColor(key); return; }
+      if (isCardChecked(key)) pushColor(key);
+      else if (mergeRest) pushColor(key, "rest");
+    });
+
+    colorGroups.forEach(function (g, key) {
+      if (g) pushColor(key);
+    });
+
+    if (!picked) { alert("\u81f3\u5c11\u52fe\u9009\u4e00\u79cd\u989c\u8272\u3001\u628a\u8272\u5757\u653e\u5165\u5206\u7ec4\uff0c\u6216\u5f00\u542f\u300c\u5176\u4f59\u8272\u300d\u5408\u5e76\u518d\u5bfc\u51fa\u3002"); return; }
+
+    var blob = new Blob([lines.join("\r\n")], { type: "text/plain" });
+    var a = document.createElement("a");
+    var d = new Date();
+    var pad = function (n) { return n < 10 ? "0" + n : "" + n; };
+    a.download = "cel_palette_" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+      "_" + pad(d.getHours()) + pad(d.getMinutes()) + ".txt";
+    a.href = URL.createObjectURL(blob);
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+})();
+</script>
+</body>
+</html>
+
+
+
+
